@@ -77,15 +77,19 @@ func main() {
 // settings are the terms and rates the owner entered. Rates are kept as plain
 // percentages so that the data file can be read, and corrected, by hand.
 type settings struct {
-	Aggregator                 string  `json:"aggregator"`
-	CommissionPct              float64 `json:"commissionPct"`
-	RateSetName                string  `json:"rateSetName"`
-	GSTTCSPct                  float64 `json:"gstTcsPct"`
-	TDS194OPct                 float64 `json:"tds194oPct"`
-	PGFeePct                   float64 `json:"pgFeePct"`
-	PackagingBorneByRestaurant bool    `json:"packagingBorneByRestaurant"`
-	ToleranceRupees            float64 `json:"toleranceRupees"`
-	AuditPGFee                 bool    `json:"auditPgFee"`
+	Aggregator     string  `json:"aggregator"`
+	CommissionPct  float64 `json:"commissionPct"`
+	RateSetName    string  `json:"rateSetName"`
+	GSTTCSPct      float64 `json:"gstTcsPct"`
+	TDS194OPct     float64 `json:"tds194oPct"`
+	PlatformWHTPct float64 `json:"platformWhtPct"`
+	// FeeTaxPct is a pointer so that a data file saved before this field
+	// existed can be told apart from one where the owner chose zero.
+	FeeTaxPct                  *float64 `json:"feeTaxPct,omitempty"`
+	PGFeePct                   float64  `json:"pgFeePct"`
+	PackagingBorneByRestaurant bool     `json:"packagingBorneByRestaurant"`
+	ToleranceRupees            float64  `json:"toleranceRupees"`
+	AuditPGFee                 bool     `json:"auditPgFee"`
 }
 
 func defaultSettings() settings {
@@ -95,6 +99,7 @@ func defaultSettings() settings {
 		RateSetName:                r.Name,
 		GSTTCSPct:                  0,
 		TDS194OPct:                 0.1,
+		FeeTaxPct:                  pctPtr(r.FeeTax),
 		PackagingBorneByRestaurant: true,
 		ToleranceRupees:            1,
 	}
@@ -109,12 +114,68 @@ func (s settings) options() payout.Options {
 			Name:                       s.RateSetName,
 			GSTTCS:                     payout.Percent(s.GSTTCSPct),
 			TDS194O:                    payout.Percent(s.TDS194OPct),
+			PlatformWHT:                payout.Percent(s.PlatformWHTPct),
+			FeeTax:                     payout.Percent(s.feeTax()),
 			PGFee:                      payout.Percent(s.PGFeePct),
 			PackagingBorneByRestaurant: s.PackagingBorneByRestaurant,
 		},
 		TolerancePaise: int64(s.ToleranceRupees*100 + 0.5),
 		AuditPGFee:     s.AuditPGFee,
 	}
+}
+
+// feeTax is the saved GST/VAT on platform fees, zero for a file saved before
+// the field existed (which is how that file was always reconciled).
+func (s settings) feeTax() float64 {
+	if s.FeeTaxPct == nil {
+		return 0
+	}
+	return *s.FeeTaxPct
+}
+
+func pctPtr(bp payout.BasisPoints) *float64 {
+	v := float64(bp) / 100
+	return &v
+}
+
+// staleNotice names one saved figure that was out of date when it was saved,
+// since when, and the figure to take instead. The page offers it as one
+// action; nothing is ever changed without it.
+type staleNotice struct {
+	Field   string  `json:"field"`
+	Saved   string  `json:"saved"`
+	Now     float64 `json:"now"`
+	Since   string  `json:"since,omitempty"`
+	Message string  `json:"message"`
+	Preset  string  `json:"preset,omitempty"`
+}
+
+// staleSettings checks the saved terms against the rules in rates.go.
+func staleSettings(s settings) []staleNotice {
+	var out []staleNotice
+	old := payout.RatesIndiaUntilJul2024().Name
+	if payout.Percent(s.GSTTCSPct) == payout.GSTTCSSection52UntilJul2024 && s.RateSetName != old {
+		out = append(out, staleNotice{
+			Field: "gstTcsPct", Saved: "1.00%", Now: float64(payout.GSTTCSSection52Notified) / 100,
+			Since:   "10 July 2024",
+			Message: "Your saved GST TCS of 1.00% was the rate only from 1 October 2018 to 9 July 2024. From 10 July 2024 it is 0.50% (Notification 15/2024-Central Tax). Keep 1.00% only for a period before 10 July 2024, and then choose the rate set for that period.",
+		})
+	}
+	if s.RateSetName == payout.OldPresetPhilippines && s.PlatformWHTPct == 0 {
+		p := payout.RatesPhilippines()
+		out = append(out, staleNotice{
+			Field: "platformWhtPct", Saved: "nil", Now: float64(p.PlatformWHT) / 100,
+			Since: "11 January 2024", Preset: p.Name,
+			Message: "Your terms were saved under the old Philippine set, which assumed nothing is withheld. Since 11 January 2024 (BIR RR 16-2023) a platform withholds 0.5% of what it remits once your yearly total from all platforms passes PHP 500,000, or from the first peso if you have not lodged the sworn declaration. If you are within PHP 500,000 and have lodged it, choose the nil Philippine set instead.",
+		})
+	}
+	if s.FeeTaxPct == nil && !strings.HasPrefix(s.RateSetName, "Philippines") {
+		out = append(out, staleNotice{
+			Field: "feeTaxPct", Saved: "none", Now: float64(payout.GSTOnPlatformFeesIndia) / 100,
+			Message: "Your terms were saved before the tool had a line for the GST a platform adds to its commission and gateway fee, so none is expected and correct orders can look short-paid. Indian platforms add 18%. Take it if your statement deducts that GST separately from the commission.",
+		})
+	}
+	return out
 }
 
 // fileNote records what one import produced, so the page can say what it read.
@@ -446,6 +507,7 @@ func newServer(st *store) http.Handler {
 // report, and the constants the page quotes in its assumptions.
 type stateView struct {
 	Settings    settings            `json:"settings"`
+	Stale       []staleNotice       `json:"stale"`
 	Presets     []presetView        `json:"presets"`
 	Orders      int                 `json:"orders"`
 	Settlements int                 `json:"settlements"`
@@ -461,6 +523,8 @@ type presetView struct {
 	Name                       string  `json:"name"`
 	GSTTCSPct                  float64 `json:"gstTcsPct"`
 	TDS194OPct                 float64 `json:"tds194oPct"`
+	PlatformWHTPct             float64 `json:"platformWhtPct"`
+	FeeTaxPct                  float64 `json:"feeTaxPct"`
 	PackagingBorneByRestaurant bool    `json:"packagingBorneByRestaurant"`
 }
 
@@ -469,6 +533,8 @@ type constantsView struct {
 	GSTTCSNotified string `json:"gstTcsNotified"`
 	TDS194O        string `json:"tds194o"`
 	TDS194OOld     string `json:"tds194oOld"`
+	PlatformWHT    string `json:"platformWht"`
+	FeeTaxIndia    string `json:"feeTaxIndia"`
 }
 
 type exportView struct {
@@ -479,6 +545,7 @@ type exportView struct {
 func (s *store) view() stateView {
 	v := stateView{
 		Settings:    s.data.Settings,
+		Stale:       staleSettings(s.data.Settings),
 		Orders:      len(s.data.Orders),
 		Settlements: len(s.data.Settlements),
 		Costs:       s.data.Costs,
@@ -490,6 +557,8 @@ func (s *store) view() stateView {
 			GSTTCSNotified: payout.GSTTCSSection52Notified.String(),
 			TDS194O:        payout.TDSSection194O.String(),
 			TDS194OOld:     payout.TDSSection194OUntilSep2024.String(),
+			PlatformWHT:    payout.PHEPlatformWithholding.String(),
+			FeeTaxIndia:    payout.GSTOnPlatformFeesIndia.String(),
 		},
 	}
 	for _, p := range payout.Presets() {
@@ -497,6 +566,8 @@ func (s *store) view() stateView {
 			Name:                       p.Name,
 			GSTTCSPct:                  float64(p.GSTTCS) / 100,
 			TDS194OPct:                 float64(p.TDS194O) / 100,
+			PlatformWHTPct:             float64(p.PlatformWHT) / 100,
+			FeeTaxPct:                  float64(p.FeeTax) / 100,
 			PackagingBorneByRestaurant: p.PackagingBorneByRestaurant,
 		})
 	}
@@ -531,6 +602,8 @@ func validateSettings(in *settings) error {
 		{"commission", in.CommissionPct},
 		{"GST TCS", in.GSTTCSPct},
 		{"TDS", in.TDS194OPct},
+		{"platform withholding", in.PlatformWHTPct},
+		{"GST/VAT on platform fees", in.feeTax()},
 		{"payment gateway fee", in.PGFeePct},
 	} {
 		if f.v < 0 || f.v > 100 {
@@ -636,15 +709,17 @@ func (s *store) loadExample() error {
 #FD-1005,2026-11-03,750.00,0,0,20.00,Hyderabadi Biryani,1,500.00
 `
 	const settlements = `order_no,commission_charged,payment_gateway_fee,tcs,tds,net_payout
-fd-1001,225.00,18.00,0,1.00,736.00
-fd-1002,100.00,7.00,0,0.35,222.65
-fd-1003,135.00,11.00,0,0.60,433.40
-fd-1004,67.50,5.00,0,0.30,207.20
-fd-1006,40.00,3.00,0,0.20,156.80
+fd-1001,225.00,18.00,0,1.00,692.26
+fd-1002,100.00,7.00,0,0.35,203.39
+fd-1003,135.00,11.00,0,0.60,407.12
+fd-1004,67.50,5.00,0,0.30,194.15
+fd-1006,40.00,3.00,0,0.20,149.06
 `
 	// The biryani is the point of the example: a 21% margin on the menu card,
-	// and a loss on every single plate once 22.5% commission, the packaging
-	// share and the withholding come out.
+	// and a loss on every single plate once 22.5% commission, the GST on it,
+	// the packaging share and the withholding come out. Each net payout above
+	// has 18% GST on commission plus gateway fee deducted, as Indian
+	// statements do.
 	const costs = `Dish,Food cost per unit
 Hyderabadi Biryani,395.00
 Masala Dosa,45.00
@@ -671,6 +746,8 @@ Paneer Butter Masala,180.00
 	st.RateSetName = r.Name
 	st.GSTTCSPct = float64(r.GSTTCS) / 100
 	st.TDS194OPct = float64(r.TDS194O) / 100
+	st.PlatformWHTPct = 0
+	st.FeeTaxPct = pctPtr(r.FeeTax)
 	st.PackagingBorneByRestaurant = true
 	st.ToleranceRupees = 1
 

@@ -28,18 +28,25 @@ Restaurants and cloud kitchens selling through delivery aggregators, in India an
 
 ## The regulation it implements
 
-Two Indian withholding provisions apply to money a delivery platform collects on your behalf. Both are **named constants in one file** (`internal/payout/rates.go`) and both are **editable in the tool**.
+Two Indian withholding provisions and one Philippine one apply to money a delivery platform collects on your behalf, plus the GST a platform adds to its own fees. Each is a **named constant in one file** (`internal/payout/rates.go`) with its source and effective date, and each is **editable in the tool**. Because the rates changed during 2024, the tool offers one rate set per period: pick the one for the period you are reconciling. Checked 29 December 2026.
 
-| Provision | Rate used | Source and date |
-|---|---|---|
-| **GST TCS, section 52, CGST Act, 2017** | `GSTTCSSection52Ceiling` = **1.00%** | The statutory ceiling ("not exceeding one per cent" of the net value of taxable supplies); also the notified combined rate from 1 October 2018 to 9 July 2024 |
-| | `GSTTCSSection52Notified` = **0.50%** | Combined rate notified with effect from 10 July 2024 (Notification 15/2024-Central Tax and the matching integrated-tax notification): 0.25% CGST + 0.25% SGST/UTGST, or 0.5% IGST |
-| **TDS, section 194-O, Income-tax Act, 1961** | `TDSSection194O` = **0.10%** | Of the gross amount of sales, with effect from 1 October 2024 (reduced from 1%). Assumes the platform holds your PAN; without one, section 206AA imposes a higher rate |
-| | `TDSSection194OUntilSep2024` = **1.00%** | The rate up to 30 September 2024, kept so an older period still reconciles |
+| Provision | Rate used | In force | Source |
+|---|---|---|---|
+| **GST TCS, section 52, CGST Act, 2017** | `GSTTCSSection52Notified` = **0.50%** (0.25% CGST + 0.25% SGST/UTGST, or 0.5% IGST) | from 10 July 2024 | Notification 15/2024-Central Tax and the matching integrated-tax notification, https://cbic-gst.gov.in/ (CBIC notifications) |
+| | `GSTTCSSection52UntilJul2024` = **1.00%** | 1 October 2018 to 9 July 2024 | The rate notified when section 52 came into force on 1 October 2018; also the statutory ceiling `GSTTCSSection52Ceiling` ("not exceeding one per cent") |
+| **TDS by the e-commerce operator**: s.194-O, Income-tax Act 1961 (earlier of credit or payment up to 31 March 2026; certificate Form 16A); s.393(1) Table Sl. No. 8(v), Income-tax Act 2025, payment code 1035 (from 1 April 2026; certificate Form 131) | `TDSSection194O` = **0.10%** of the gross amount of sales | from 1 October 2024 | https://egazette.gov.in/WriteReadData/2025/265620.pdf (s.393(1) Sl. 8(v); s.393(4) Sl. 11); https://help.tallysolutions.com/tds-nature-of-payment-income-tax-act/ (code 1035) |
+| | `TDSSection194OUntilSep2024` = **1.00%** | 1 October 2020 to 30 September 2024 | Section 194-O as inserted by the Finance Act 2020; reduced by the Finance (No. 2) Act 2024 |
+| No PAN | 5% (not a preset; enter it) | s.206AA up to 31 March 2026; s.397(2) from 1 April 2026 | https://egazette.gov.in/WriteReadData/2025/265620.pdf |
+| Small individual/HUF seller | nil: gross sales through that platform in the year within Rs 5,00,000, PAN or Aadhaar given (set TDS to 0) | both Acts | s.194-O(4); s.393(4) Table Sl. No. 11, same gazette |
+| **GST on the platform's own fees** (commission and gateway fee) | `GSTOnPlatformFeesIndia` = **18%**, deducted from the payout; not a withholding, and no credit for a s.9(5) restaurant. Set it to 0 if your statement's commission already includes it | the standard GST rate on these services | https://www.incorpx.io/blog/swiggy-zomato-payout-reconciliation-restaurant-books (a vendor's guide, not an official source: check your own statement) |
+| **Philippines: withholding by e-marketplaces**, BIR RR 16-2023 as amended by RR 5-2025 | `PHEPlatformWithholding` = **0.50%** (1% of one-half of the gross remittance) on the order value less the platform's commission | from 11 January 2024 | https://kpmg.com/ph/en/insights/2024/01/special-intax-january-2024-issue-1-volume-1.html (9 January 2024); https://www.forvismazars.com/ph/en/insights/tax-alerts/bir-rmc-8-2024 (26 February 2024) |
+| | nil while the seller's gross remittances from all platforms in the year stay within **PHP 500,000** (`PHEPlatformThresholdCentavos`) and the BIR-received sworn declaration has been lodged; nil for any period before 2024 | from 11 January 2024 | same sources |
 
-**The carve-out that matters most to a restaurant.** Restaurant service supplied through an e-commerce operator was notified under **section 9(5)** of the CGST Act by Notification 17/2021-Central Tax (Rate), with effect from **1 January 2022**. The operator pays that GST itself, and **CBIC Circular 167/23/2021-GST** states that the operator is therefore not required to collect TCS under section 52 on it. So for cooked-food orders the expected GST TCS is **nil** — which is what the tool's default rate set (`RatesIndiaRestaurant`) assumes. TCS does still apply to anything you sell through the platform that section 9(5) does not cover. TDS under section 194-O applies either way.
+**Settings saved by an earlier version.** Earlier versions offered a set called "India (TCS 1.00% + TDS 0.10%)", which used 1.00% TCS for every period, and a Philippine set that assumed nothing is withheld. A data file saved with either keeps its figures exactly as saved, so earlier results do not change. The page then says which saved figure is out of date and since when (1.00% TCS since 10 July 2024; the Philippine nil set since 11 January 2024), and offers the current figure as one button that also saves. A file saved before the GST-on-fees line existed is told the same way, and keeps expecting no fee tax until you take it.
 
-**For the Philippines the tool asserts no withholding rate.** The regime for online platform operators differs from the Indian one and is not a figure worth guessing, so `RatesPhilippines` withholds nothing and says so. Everything else still reconciles in full; if a withholding applies to you under a BIR issuance, enter that rate and the calculation follows.
+**The carve-out that matters most to a restaurant.** Restaurant service supplied through an e-commerce operator was notified under **section 9(5)** of the CGST Act by Notification 17/2021-Central Tax (Rate), with effect from **1 January 2022**. The operator pays that GST itself, and **CBIC Circular 167/23/2021-GST** states that the operator is therefore not required to collect TCS under section 52 on it. So for cooked-food orders the expected GST TCS is **nil** — which is what the tool's default rate set (`RatesIndiaRestaurant`) assumes. TCS does still apply to anything you sell through the platform that section 9(5) does not cover. TDS by the platform applies either way.
+
+**For the Philippines** the tool offers two sets: `RatesPhilippines` at 0.5% for a seller above PHP 500,000 a year (or without the sworn declaration), and `RatesPhilippinesNil` for a seller within the limit, or a period before 2024. The tool cannot see your other platforms, so it does not apply the PHP 500,000 limit itself, and it cannot model the year in which you cross it (tax is then taken on the part above the limit and on every later remittance): reconcile that month by hand. You claim what was withheld with BIR Form 2307. Whether a food-delivery platform counts as an e-marketplace under RR 16-2023 was not checked against the regulation's own definition; the sources read do not name food delivery.
 
 Rates change. Confirm the figures in force for the period you are reconciling with the authority or your accountant — the tool lets you override every one.
 
@@ -50,8 +57,10 @@ expected payout = gross value
                 - restaurant-funded discount
                 - commission  (agreed % x commissionable base)
                 - payment-gateway fee
+                - GST/VAT on fees (fee tax % x (commission + gateway fee))
                 - packaging   (only if the restaurant bears it)
-                - tax withheld (GST TCS + s.194-O TDS)
+                - tax withheld (GST TCS + TDS on the base,
+                                PH RR 16-2023 on the base less commission)
 
 commissionable base = gross value - restaurant-funded discount
 ```
@@ -62,7 +71,7 @@ The commissionable base is defined in exactly one place (`CommissionableBase` in
 - The **restaurant-funded discount is deducted.** That money was never earned.
 - **Packaging, taxes and the delivery fee are outside the base.** They are not your sale.
 
-Both withholding rates are applied to that same base. That is a documented simplification: section 52 speaks of the net value of taxable supplies and section 194-O of the gross amount of sales.
+The two Indian withholding rates are applied to that same base. That is a documented simplification: section 52 speaks of the net value of taxable supplies and the TDS provision of the gross amount of sales. The Philippine withholding is applied to that base less commission, because RR 16-2023 leaves the platform's own fee out. It does not take VAT out of a VAT-registered seller's menu price, so for such a seller the expected withholding is about 0.05% of the order too high (more than the Rs/PHP 1 tolerance only on orders above about 1,900).
 
 A commission overcharge is reported separately but is **not added** to the money owed back. Because the expected payout already uses your agreed rate, every rupee of excess commission is already inside the short payment; adding it again would overstate the claim.
 

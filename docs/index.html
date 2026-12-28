@@ -37,7 +37,7 @@
       <p class="lede">A delivery platform settles one lump sum after deducting commission, payment-gateway fees, packaging and tax. This tool takes your order export and their settlement statement and tells you exactly what is missing, which orders were overcharged, and which dishes lose money once commission comes out.</p>
       <div class="who">
         <span class="pill">Restaurants and cloud kitchens selling through delivery aggregators</span>
-        <span class="pill reg">GST TCS s.52 · s.194-O TDS</span>
+        <span class="pill reg">GST TCS s.52 · TDS s.194-O / s.393 · PH RR 16-2023</span>
         <span class="pill">Single binary, runs offline</span>
       </div>
     </div>
@@ -62,19 +62,22 @@
         <p>Restaurants and cloud kitchens selling through delivery aggregators — a single outlet checking one month, or a small group reconciling several outlets one statement at a time. If you take orders through a platform that settles net of commission, this is for you. You need no accounting software: two CSV exports and the commission rate from your contract are enough.</p>
 
         <h2>The rule it implements</h2>
-        <p>Two Indian withholding provisions apply to money a delivery platform collects on your behalf, and the tool carries both as named, editable constants.</p>
+        <p>Two Indian withholding provisions and one Philippine one apply to money a delivery platform collects on your behalf, and the tool carries each as a named, editable constant with its date. Because the rates changed during 2024, the tool offers one rate set per period: pick the one for the period you are reconciling.</p>
         <p><strong>GST TCS — section 52, Central Goods and Services Tax Act, 2017.</strong> An e-commerce operator collects tax at source on the net value of taxable supplies made through it by other suppliers. The statute caps the rate at <em>one per cent</em>. One per cent combined (0.5% CGST + 0.5% SGST/UTGST, or 1% IGST) was the notified rate from 1 October 2018; Notification 15/2024-Central Tax and the matching integrated-tax notification, both dated 10 July 2024, halved it to <em>0.5% combined</em> (0.25% + 0.25%, or 0.5% IGST) with effect from that date.</p>
         <p><strong>The carve-out that matters most to a restaurant.</strong> Restaurant service supplied through an e-commerce operator was notified under section 9(5) of the CGST Act by Notification 17/2021-Central Tax (Rate), with effect from 1 January 2022. The operator pays the GST on that supply itself, and CBIC Circular 167/23/2021-GST states that the operator is therefore <em>not</em> required to collect tax at source under section 52 on it. So for cooked-food orders the expected TCS is nil — which is exactly what the tool's default rate set assumes. TCS does still apply to anything you sell through the platform that section 9(5) does not cover, such as goods, or restaurant service at specified premises. If your statement shows a TCS line against cooked food, that is itself worth asking about.</p>
-        <p><strong>TDS — section 194-O, Income-tax Act, 1961.</strong> An e-commerce operator deducts income tax from the gross amount of sales of goods or services it facilitates for a participant. The rate is <em>0.1%</em> with effect from 1 October 2024, reduced from 1%. The lower rate assumes the platform holds your PAN; without a PAN or Aadhaar, section 206AA imposes a higher rate.</p>
-        <p><strong>For the Philippines, the tool asserts no withholding rate.</strong> The regime for online platform operators differs from the Indian one and is not a figure worth guessing, so the Philippine rate set withholds nothing and says so. Everything else still reconciles in full — commission, gateway fee, packaging, discounts and missing settlements — and if a withholding applies to you under a BIR issuance, you enter that rate and the whole calculation follows.</p>
+        <p><strong>TDS by the platform.</strong> An e-commerce operator deducts income tax from the gross amount of sales of goods or services it facilitates for a participant: <em>0.1%</em> from 1 October 2024, 1% before that (from 1 October 2020). Where the earlier of credit or payment is on or before 31 March 2026 this is section 194-O of the Income-tax Act, 1961, and the certificate is Form 16A. From 1 April 2026 it is section 393(1), Table Sl. No. 8(v) of the Income-tax Act, 2025, payment code 1035, certificate Form 131, at the same rate. Without a valid PAN the rate is 5% (section 397(2); section 206AA before April 2026). An individual or HUF seller whose sales through that platform in the year stay within Rs 5,00,000 and who has given PAN or Aadhaar has nothing deducted.</p>
+        <p><strong>GST on the platform's own fees.</strong> Indian platforms add 18% GST to their commission and gateway fee and deduct it from the payout. It is not a withholding, and a restaurant paying under section 9(5) cannot take credit for it. The tool deducts it by default; if your statement's commission already includes the GST, set it to zero.</p>
+        <p><strong>Philippines — withholding by e-marketplaces, BIR RR 16-2023 as amended by RR 5-2025.</strong> From 11 January 2024 an e-marketplace operator withholds 1% of one-half of the gross remittance to a seller, so <em>0.5%</em>. The base is what the buyer paid less returns and discounts, separately billed delivery fees, VAT and the platform's own fee, so the tool applies it to the order value less commission. Nothing is withheld while your gross remittances from all platforms in the year stay within PHP 500,000 and you have given each platform the BIR-received sworn declaration; the tool cannot see your other platforms, so it offers a 0.5% set and a nil set and you choose. You claim what was withheld with BIR Form 2307. If your menu prices include VAT, the regulation also leaves the VAT out of the base, which the tool does not, so its expectation can be a little high on large orders.</p>
 
         <h2>How the expected payout is defined</h2>
         <pre tabindex="0"><code>expected payout = gross value
                 - restaurant-funded discount
                 - commission  (agreed % x commissionable base)
                 - payment-gateway fee
+                - GST/VAT on fees (fee tax % x (commission + gateway fee))
                 - packaging   (only if the restaurant bears it)
-                - tax withheld (GST TCS + s.194-O TDS)
+                - tax withheld (GST TCS + TDS on the base,
+                                PH RR 16-2023 on the base less commission)
 
 commissionable base = gross value - restaurant-funded discount</code></pre>
         <p>The commissionable base is defined in exactly one place in the code and used by every rule. Three decisions are built into it, and each one is worth money:</p>
@@ -83,7 +86,7 @@ commissionable base = gross value - restaurant-funded discount</code></pre>
           <li>The <strong>restaurant-funded discount is deducted</strong>. That money was never earned, so no commission is due on it.</li>
           <li><strong>Packaging, taxes and the delivery fee are outside the base</strong>. They are not your sale. Packaging is handled separately, as a cost only if your contract says you bear it.</li>
         </ul>
-        <p>Both withholding rates are applied to that same base. That is a deliberate simplification and is stated as one: section 52 speaks of the net value of taxable supplies and section 194-O of the gross amount of sales, and the operator's own computation may match neither.</p>
+        <p>The two Indian withholding rates are applied to that same base. That is a deliberate simplification and is stated as one: section 52 speaks of the net value of taxable supplies and the TDS provision of the gross amount of sales, and the operator's own computation may match neither. The Philippine withholding is applied to that base less commission.</p>
         <p>One more thing the tool is careful about. A commission overcharge is reported separately but is <strong>not added</strong> to the total owed back. Because the expected payout already uses your agreed rate, every rupee of excess commission is already inside the short payment. Adding it again would overstate the claim, and an overstated claim is the fastest way to lose a real one.</p>
 
         <h2>Install &amp; run</h2>

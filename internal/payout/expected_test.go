@@ -99,7 +99,9 @@ func TestExpectedPayout(t *testing.T) {
 				OrderID: "A1", Base: rs(1000), GrossValue: rs(1000),
 				CommissionPct: 2250, Commission: rs(225),
 				Packaging: rs(20), GSTTCS: 0, TDS194O: rs(1), TaxWithheld: rs(1),
-				Payout: rs(754),
+				// 18% GST on the Rs 225 commission is Rs 40.50.
+				FeeTaxPct: 1800, FeeTax: 4050,
+				Payout: rs(754) - 4050,
 			},
 		},
 		{
@@ -136,8 +138,9 @@ func TestExpectedPayout(t *testing.T) {
 			},
 		},
 		{
-			// Both India withholding rates, so the two named constants are
-			// exercised: 1.00% TCS and 0.10% TDS of a Rs 1,000 base.
+			// Both India withholding rates at today's figures: 0.50% TCS
+			// (from 10 July 2024) and 0.10% TDS of a Rs 1,000 base, plus 18%
+			// GST on the Rs 200 commission.
 			name:  "both India withholding rates apply",
 			o:     Order{ID: "A5", GrossValue: rs(1000)},
 			pct:   Percent(20),
@@ -145,8 +148,9 @@ func TestExpectedPayout(t *testing.T) {
 			want: Expected{
 				OrderID: "A5", Base: rs(1000), GrossValue: rs(1000),
 				CommissionPct: 2000, Commission: rs(200),
-				GSTTCS: rs(10), TDS194O: rs(1), TaxWithheld: rs(11),
-				Payout: rs(789),
+				GSTTCS: rs(5), TDS194O: rs(1), TaxWithheld: rs(6),
+				FeeTaxPct: 1800, FeeTax: rs(36),
+				Payout: rs(758),
 			},
 		},
 		{
@@ -166,16 +170,55 @@ func TestExpectedPayout(t *testing.T) {
 			o:     Order{ID: "A7"},
 			pct:   Percent(22.5),
 			rates: RatesIndia(),
-			want:  Expected{OrderID: "A7", CommissionPct: 2250},
+			want:  Expected{OrderID: "A7", CommissionPct: 2250, FeeTaxPct: 1800},
 		},
 		{
-			name:  "philippines rate set withholds nothing",
+			// RR 16-2023: 0.5% of the remittance less the platform's own
+			// fee: 0.5% of (1000 - 180) = 4.10.
+			name:  "philippines withholding leaves the commission out of the base",
 			o:     Order{ID: "A8", GrossValue: rs(1000)},
 			pct:   Percent(18),
 			rates: RatesPhilippines(),
 			want: Expected{
 				OrderID: "A8", Base: rs(1000), GrossValue: rs(1000),
+				CommissionPct: 1800, Commission: rs(180),
+				PlatformWHT: 410, TaxWithheld: 410, Payout: rs(820) - 410,
+			},
+		},
+		{
+			name:  "philippines within PHP 500,000 withholds nothing",
+			o:     Order{ID: "A8b", GrossValue: rs(1000)},
+			pct:   Percent(18),
+			rates: RatesPhilippinesNil(),
+			want: Expected{
+				OrderID: "A8b", Base: rs(1000), GrossValue: rs(1000),
 				CommissionPct: 1800, Commission: rs(180), Payout: rs(820),
+			},
+		},
+		{
+			// Last period of the old rates: TCS 1.00% and TDS 1.00%.
+			name:  "goods up to 9 July 2024",
+			o:     Order{ID: "A10", GrossValue: rs(1000)},
+			pct:   Percent(20),
+			rates: RatesIndiaUntilJul2024(),
+			want: Expected{
+				OrderID: "A10", Base: rs(1000), GrossValue: rs(1000),
+				CommissionPct: 2000, Commission: rs(200),
+				GSTTCS: rs(10), TDS194O: rs(10), TaxWithheld: rs(20),
+				FeeTaxPct: 1800, FeeTax: rs(36), Payout: rs(744),
+			},
+		},
+		{
+			// From 10 July 2024 TCS halves; TDS stays 1.00% until 30 September.
+			name:  "goods 10 July to 30 September 2024",
+			o:     Order{ID: "A11", GrossValue: rs(1000)},
+			pct:   Percent(20),
+			rates: RatesIndiaJul2024(),
+			want: Expected{
+				OrderID: "A11", Base: rs(1000), GrossValue: rs(1000),
+				CommissionPct: 2000, Commission: rs(200),
+				GSTTCS: rs(5), TDS194O: rs(10), TaxWithheld: rs(15),
+				FeeTaxPct: 1800, FeeTax: rs(36), Payout: rs(749),
 			},
 		},
 		{
@@ -198,11 +241,26 @@ func TestExpectedPayout(t *testing.T) {
 			}
 			// The payout must always equal the formula stated in the docs.
 			sum := tc.o.GrossValue - tc.o.RestaurantDiscount - got.Commission -
-				got.PGFee - got.Packaging - got.TaxWithheld
+				got.PGFee - got.FeeTax - got.Packaging - got.TaxWithheld
 			if got.Payout != sum {
 				t.Fatalf("payout %d does not equal the documented formula %d", got.Payout, sum)
 			}
 		})
+	}
+}
+
+// The GST on fees follows the gateway fee actually charged, so accepting the
+// charged fee does not leave the tax computed on the agreed one.
+func TestExpectedWithPGFeeRecomputesFeeTax(t *testing.T) {
+	o := Order{ID: "A1", GrossValue: rs(1000)}
+	e := ExpectedPayout(o, Percent(20), RateSet{FeeTax: GSTOnPlatformFeesIndia})
+	if e.FeeTax != rs(36) {
+		t.Fatalf("fee tax on Rs 200 commission = %s, want 36.00", Money(e.FeeTax))
+	}
+	got := e.WithPGFee(rs(10))
+	// 18% of (200 + 10) = 37.80; payout 1000 - 200 - 10 - 37.80.
+	if got.FeeTax != 3780 || got.Payout != rs(1000)-rs(200)-rs(10)-3780 {
+		t.Fatalf("after a Rs 10 gateway fee: fee tax %s, payout %s", Money(got.FeeTax), Money(got.Payout))
 	}
 }
 
@@ -371,7 +429,7 @@ func TestCommissionOvercharge(t *testing.T) {
 func TestCommissionOverchargeExcessIsTheShortfall(t *testing.T) {
 	o := Order{ID: "A1", GrossValue: rs(1000)}
 	agreed := Percent(22.5)
-	rates := RatesIndiaRestaurant()
+	rates := restaurantNoFeeTax()
 	exp := ExpectedPayout(o, agreed, rates)
 
 	charged := rs(250) // 25% instead of 22.5%
@@ -398,6 +456,9 @@ func TestStatutoryConstants(t *testing.T) {
 		pct  string
 	}{
 		{"GST TCS section 52 ceiling", GSTTCSSection52Ceiling, 100, "1.00%"},
+		{"GST TCS section 52 notified until 9 July 2024", GSTTCSSection52UntilJul2024, 100, "1.00%"},
+		{"PH RR 16-2023 platform withholding", PHEPlatformWithholding, 50, "0.50%"},
+		{"GST on Indian platform fees", GSTOnPlatformFeesIndia, 1800, "18.00%"},
 		{"GST TCS section 52 notified from 10 July 2024", GSTTCSSection52Notified, 50, "0.50%"},
 		{"TDS section 194-O from 1 October 2024", TDSSection194O, 10, "0.10%"},
 		{"TDS section 194-O until 30 September 2024", TDSSection194OUntilSep2024, 100, "1.00%"},
@@ -421,9 +482,13 @@ func TestPresets(t *testing.T) {
 		wantTCS BasisPoints
 		wantTDS BasisPoints
 	}{
-		{"india default", RatesIndia(), GSTTCSSection52Ceiling, TDSSection194O},
+		{"india goods from 1 Oct 2024", RatesIndia(), GSTTCSSection52Notified, TDSSection194O},
+		{"india goods 10 Jul to 30 Sep 2024", RatesIndiaJul2024(), GSTTCSSection52Notified, TDSSection194OUntilSep2024},
+		{"india goods up to 9 Jul 2024", RatesIndiaUntilJul2024(), GSTTCSSection52UntilJul2024, TDSSection194OUntilSep2024},
 		{"india restaurant service s.9(5)", RatesIndiaRestaurant(), 0, TDSSection194O},
-		{"philippines asserts no rate", RatesPhilippines(), 0, 0},
+		{"india restaurant service up to 30 Sep 2024", RatesIndiaRestaurantUntilSep2024(), 0, TDSSection194OUntilSep2024},
+		{"philippines above PHP 500,000", RatesPhilippines(), 0, 0},
+		{"philippines nil", RatesPhilippinesNil(), 0, 0},
 		{"none", RatesNone(), 0, 0},
 	}
 	for _, tc := range tests {
@@ -439,8 +504,18 @@ func TestPresets(t *testing.T) {
 			}
 		})
 	}
-	if len(Presets()) != 4 {
-		t.Fatalf("Presets() returned %d rate sets, want 4", len(Presets()))
+	if len(Presets()) != 8 {
+		t.Fatalf("Presets() returned %d rate sets, want 8", len(Presets()))
+	}
+	if RatesPhilippines().PlatformWHT != PHEPlatformWithholding || RatesPhilippinesNil().PlatformWHT != 0 {
+		t.Fatal("the Philippine sets must carry 0.50% and nil")
+	}
+	seen := map[string]bool{OldPresetIndia: true, OldPresetPhilippines: true}
+	for _, p := range Presets() {
+		if seen[p.Name] {
+			t.Fatalf("preset name %q repeats or reuses an old, wrong set's name", p.Name)
+		}
+		seen[p.Name] = true
 	}
 }
 

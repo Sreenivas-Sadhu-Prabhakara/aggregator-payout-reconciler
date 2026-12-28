@@ -14,12 +14,14 @@ type DishEconomics struct {
 	// FoodCost is the cost of making one unit: ingredients, and whatever else
 	// the kitchen counts in its plate cost.
 	FoodCost int64 `json:"foodCost"`
-	// Commission, Packaging and TaxWithheld are the deductions per unit.
+	// Commission, FeeTax (GST/VAT on the commission), Packaging and
+	// TaxWithheld are the deductions per unit.
 	Commission  int64 `json:"commission"`
+	FeeTax      int64 `json:"feeTax"`
 	Packaging   int64 `json:"packaging"`
 	TaxWithheld int64 `json:"taxWithheld"`
 	// NetRealisation is what reaches the bank for one unit:
-	// MenuPrice - Commission - Packaging - TaxWithheld.
+	// MenuPrice - Commission - FeeTax - Packaging - TaxWithheld.
 	NetRealisation int64 `json:"netRealisation"`
 	// GrossMargin is the margin the menu card appears to give:
 	// MenuPrice - FoodCost. This is the number that misleads.
@@ -43,21 +45,25 @@ type DishEconomics struct {
 //
 // commissionPct is applied to the dish's menu price, which is its share of the
 // commissionable base when the order carries no discount. packaging is the
-// packaging cost attributable to one unit, and taxRate is the combined
-// withholding rate (GST TCS plus section 194-O TDS) applied to the menu price.
+// packaging cost attributable to one unit. From rates, GST TCS and TDS are
+// applied to the menu price, the Philippine withholding to the menu price less
+// commission, and the fee tax to the commission. The gateway fee is not in a
+// per-dish figure.
 //
 // The quantity on the item is not used: this is a per-unit figure, so that two
 // dishes can be compared. Use WorstDishes to roll it up over a period.
-func DishMargin(it Item, foodCost int64, commissionPct BasisPoints, packaging int64, taxRate BasisPoints) DishEconomics {
+func DishMargin(it Item, foodCost int64, commissionPct BasisPoints, packaging int64, rates RateSet) DishEconomics {
 	d := DishEconomics{
-		Name:        strings.TrimSpace(it.Name),
-		MenuPrice:   it.UnitPrice,
-		FoodCost:    foodCost,
-		Commission:  ApplyRate(it.UnitPrice, commissionPct),
-		Packaging:   packaging,
-		TaxWithheld: ApplyRate(it.UnitPrice, taxRate),
+		Name:       strings.TrimSpace(it.Name),
+		MenuPrice:  it.UnitPrice,
+		FoodCost:   foodCost,
+		Commission: ApplyRate(it.UnitPrice, commissionPct),
+		Packaging:  packaging,
 	}
-	d.NetRealisation = d.MenuPrice - d.Commission - d.Packaging - d.TaxWithheld
+	d.FeeTax = ApplyRate(d.Commission, rates.FeeTax)
+	d.TaxWithheld = ApplyRate(it.UnitPrice, rates.GSTTCS+rates.TDS194O) +
+		ApplyRate(PlatformWHTBase(it.UnitPrice, d.Commission), rates.PlatformWHT)
+	d.NetRealisation = d.MenuPrice - d.Commission - d.FeeTax - d.Packaging - d.TaxWithheld
 	d.GrossMargin = d.MenuPrice - d.FoodCost
 	d.NetMargin = d.NetRealisation - d.FoodCost
 	if pct, ok := EffectiveRate(d.GrossMargin, d.MenuPrice); ok {
@@ -150,7 +156,6 @@ func WorstDishes(orders []Order, costs map[string]int64, opts Options) []DishRol
 		}
 	}
 
-	rate := opts.Rates.GSTTCS + opts.Rates.TDS194O
 	out := make([]DishRoll, 0, len(keys))
 	for _, k := range keys {
 		a := byDish[k]
@@ -160,7 +165,7 @@ func WorstDishes(orders []Order, costs map[string]int64, opts Options) []DishRol
 		unitPrice := a.value / int64(a.units)
 		unitPack := a.packaging / int64(a.units)
 		cost, known := costs[k]
-		d := DishMargin(Item{Name: a.name, Qty: 1, UnitPrice: unitPrice}, cost, opts.AgreedCommissionPct, unitPack, rate)
+		d := DishMargin(Item{Name: a.name, Qty: 1, UnitPrice: unitPrice}, cost, opts.AgreedCommissionPct, unitPack, opts.Rates)
 		out = append(out, DishRoll{
 			DishEconomics:    d,
 			Units:            a.units,

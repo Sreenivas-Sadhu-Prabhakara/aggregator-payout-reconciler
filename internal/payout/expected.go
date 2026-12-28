@@ -18,7 +18,12 @@ type Expected struct {
 	Packaging          int64       `json:"packaging"`
 	GSTTCS             int64       `json:"gstTcs"`
 	TDS194O            int64       `json:"tds194o"`
+	PlatformWHT        int64       `json:"platformWht"`
 	TaxWithheld        int64       `json:"taxWithheld"`
+	// FeeTaxPct and FeeTax are the GST/VAT the platform adds to its commission
+	// and gateway fee. Not a withholding: it is kept out of TaxWithheld.
+	FeeTaxPct BasisPoints `json:"feeTaxPct"`
+	FeeTax    int64       `json:"feeTax"`
 	// Payout is the amount that should have reached the bank for this order.
 	Payout int64 `json:"payout"`
 }
@@ -30,7 +35,10 @@ type Expected struct {
 //	       - Commission                  (agreedCommissionPct x commissionable base)
 //	       - PGFee                       (rates.PGFee x amount the customer paid)
 //	       - Packaging                   (only if borne by the restaurant)
-//	       - TaxWithheld                 (GST TCS + section 194-O TDS on the base)
+//	       - FeeTax                      (rates.FeeTax x (Commission + PGFee))
+//	       - TaxWithheld                 (GST TCS + TDS on the base, plus the
+//	                                      Philippine RR 16-2023 withholding on
+//	                                      the base less commission)
 //
 // The commissionable base is CommissionableBase and is defined in exactly one
 // place; the aggregator-funded discount is deliberately not deducted anywhere
@@ -54,9 +62,23 @@ func ExpectedPayout(o Order, agreedCommissionPct BasisPoints, rates RateSet) Exp
 	if rates.PackagingBorneByRestaurant {
 		e.Packaging = o.PackagingCharge
 	}
-	e.TaxWithheld = e.GSTTCS + e.TDS194O
-	e.Payout = o.GrossValue - o.RestaurantDiscount - e.Commission - e.PGFee - e.Packaging - e.TaxWithheld
+	e.PlatformWHT = ApplyRate(PlatformWHTBase(base, e.Commission), rates.PlatformWHT)
+	e.FeeTaxPct = rates.FeeTax
+	e.FeeTax = ApplyRate(e.Commission+e.PGFee, rates.FeeTax)
+	e.TaxWithheld = e.GSTTCS + e.TDS194O + e.PlatformWHT
+	e.Payout = o.GrossValue - o.RestaurantDiscount - e.Commission - e.PGFee - e.FeeTax - e.Packaging - e.TaxWithheld
 	return e
+}
+
+// PlatformWHTBase is the base of the Philippine RR 16-2023 withholding: the
+// commissionable base less the platform's own commission, which the
+// regulation leaves out of the gross remittance. VAT inside a VAT-registered
+// seller's menu price is NOT taken out here (see the README's scope notes).
+func PlatformWHTBase(base, commission int64) int64 {
+	if b := base - commission; b > 0 {
+		return b
+	}
+	return 0
 }
 
 // WithPGFee returns a copy of the expectation in which the payment-gateway fee
@@ -64,8 +86,10 @@ func ExpectedPayout(o Order, agreedCommissionPct BasisPoints, rates RateSet) Exp
 // match. The reconciler uses it when Options.AuditPGFee is false, so that a
 // restaurant with no agreed gateway rate is not told every order is short.
 func (e Expected) WithPGFee(charged int64) Expected {
-	e.Payout += e.PGFee - charged
+	feeTax := ApplyRate(e.Commission+charged, e.FeeTaxPct)
+	e.Payout += e.PGFee - charged + e.FeeTax - feeTax
 	e.PGFee = charged
+	e.FeeTax = feeTax
 	return e
 }
 

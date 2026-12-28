@@ -98,11 +98,12 @@ func CustomerPaid(o Order) int64 {
 	return paid
 }
 
-// WithholdingBase is the amount the two withholding rates are applied to.
+// WithholdingBase is the amount the two Indian withholding rates (GST TCS and
+// TDS) are applied to. The Philippine one uses PlatformWHTBase.
 //
 // It is the commissionable base. The statutes do not define their bases
 // identically — section 52 speaks of the net value of taxable supplies and
-// section 194-O of the gross amount of sales — and the operator's own
+// the TDS provision (s.194-O, now s.393) of the gross amount of sales — and the operator's own
 // computation may differ from both. Using one base for both is this tool's
 // documented simplification; where it matters, set the rates to zero and
 // compare the withholding lines on the statement by hand.

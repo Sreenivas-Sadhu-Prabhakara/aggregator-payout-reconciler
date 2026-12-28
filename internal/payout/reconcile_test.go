@@ -7,13 +7,21 @@ import (
 
 // testOpts are the terms used across the reconciliation tests: 22.5%
 // commission, restaurant-service withholding (no TCS, 0.10% TDS), packaging
-// borne by the restaurant, Rs 1 tolerance, PG fee accepted as charged.
+// borne by the restaurant, Rs 1 tolerance, PG fee accepted as charged, and no
+// GST on platform fees so the fixtures stay about matching, not fee tax.
 func testOpts() Options {
 	return Options{
 		Aggregator:          "Test Platform",
 		AgreedCommissionPct: Percent(22.5),
-		Rates:               RatesIndiaRestaurant(),
+		Rates:               restaurantNoFeeTax(),
 	}
+}
+
+// restaurantNoFeeTax is the restaurant set with the fee-tax line switched off.
+func restaurantNoFeeTax() RateSet {
+	r := RatesIndiaRestaurant()
+	r.FeeTax = 0
+	return r
 }
 
 func TestReconcileClassifies(t *testing.T) {

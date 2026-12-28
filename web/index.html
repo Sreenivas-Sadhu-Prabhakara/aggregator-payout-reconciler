@@ -34,7 +34,7 @@
       <p class="lede">Delivery platforms settle one lump sum after taking commission, gateway fees, packaging and tax. Import your order export and their settlement statement to see exactly what is missing, and what each dish really earns.</p>
       <div class="who">
         <span class="pill">Restaurants and cloud kitchens selling through delivery aggregators</span>
-        <span class="pill reg">GST TCS s.52 · s.194-O TDS</span>
+        <span class="pill reg">GST TCS s.52 · TDS s.194-O / s.393 · PH RR 16-2023</span>
         <span class="pill">Runs on your own machine</span>
       </div>
     </div>
@@ -45,6 +45,7 @@
 
       <section class="card">
         <h2>1 &middot; Your terms with the platform</h2>
+        <div id="stale"></div>
         <form id="terms" novalidate>
           <div class="field">
             <label for="aggregator">Platform name <span class="hint">goes on the dispute list</span></label>
@@ -82,9 +83,26 @@
               </div>
             </div>
             <div class="field">
-              <label for="tds194oPct">TDS <span class="hint">s.194-O</span></label>
+              <label for="tds194oPct">TDS <span class="hint">s.194-O; s.393 from Apr 2026</span></label>
               <div class="inp has-suf">
                 <input type="number" id="tds194oPct" step="0.01" min="0" max="100" inputmode="decimal">
+                <span class="suf">%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="row2">
+            <div class="field">
+              <label for="platformWhtPct">PH platform withholding <span class="hint">RR 16-2023</span></label>
+              <div class="inp has-suf">
+                <input type="number" id="platformWhtPct" step="0.01" min="0" max="100" inputmode="decimal">
+                <span class="suf">%</span>
+              </div>
+            </div>
+            <div class="field">
+              <label for="feeTaxPct">GST/VAT on platform fees <span class="hint">check your statement</span></label>
+              <div class="inp has-suf">
+                <input type="number" id="feeTaxPct" step="0.01" min="0" max="100" inputmode="decimal" placeholder="not set">
                 <span class="suf">%</span>
               </div>
             </div>
@@ -218,8 +236,10 @@
                 - restaurant-funded discount
                 - commission  (agreed % x commissionable base)
                 - payment-gateway fee
+                - GST/VAT on fees (fee tax % x (commission + gateway fee))
                 - packaging   (only if the restaurant bears it)
-                - tax withheld (GST TCS + s.194-O TDS)</code></pre>
+                - tax withheld (GST TCS + TDS on the base,
+                                PH RR 16-2023 on the base less commission)</code></pre>
         <p>The <strong>commissionable base</strong> is <code>gross value - restaurant-funded discount</code>, defined in one place in the code and used by every rule. The platform-funded discount is deliberately <em>not</em> deducted: when the platform buys a promotion for the customer, you sold at full price, and commission belongs on full price. A statement that charges commission on the pre-discount value while paying out on the post-discount value is the commonest way a payout goes wrong.</p>
         <p>A commission overcharge is reported separately, but it is <em>not</em> added to the money owed back: because the expected payout already uses your agreed rate, every rupee of excess commission is inside the short payment. Claiming it twice would overstate the claim.</p>
 

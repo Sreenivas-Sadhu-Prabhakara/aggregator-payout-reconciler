@@ -197,7 +197,7 @@ func TestExportAmountsAreMachineReadable(t *testing.T) {
 }
 
 func TestDishExportVerdicts(t *testing.T) {
-	opts := Options{AgreedCommissionPct: Percent(25), Rates: RatesIndiaRestaurant()}
+	opts := Options{AgreedCommissionPct: Percent(25), Rates: restaurantNoFeeTax()}
 	orders := []Order{{
 		ID: "A1", GrossValue: rs(500), PackagingCharge: rs(15),
 		Items: []Item{

@@ -8,37 +8,7 @@
   var RUPEE = "₹";
   var state = null;
 
-  /* ---- theme toggle (same behaviour as the shared kit) ---- */
-  var root = document.documentElement;
-  function storedTheme() {
-    try { return localStorage.getItem("omsme-theme"); } catch (e) { return null; }
-  }
-  function currentTheme() {
-    var t = root.getAttribute("data-theme");
-    if (t) return t;
-    return (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
-  }
-  function paintThemer(b) {
-    if (!b) return;
-    var dark = currentTheme() === "dark";
-    b.textContent = dark ? "☀ Light" : "☾ Dark";
-    b.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
-  }
-  var themer = document.querySelector("[data-themer]");
-  if (themer) {
-    paintThemer(themer);
-    themer.addEventListener("click", function () {
-      var next = currentTheme() === "dark" ? "light" : "dark";
-      root.setAttribute("data-theme", next);
-      try { localStorage.setItem("omsme-theme", next); } catch (e) {}
-      paintThemer(themer);
-    });
-    if (window.matchMedia) {
-      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () {
-        if (!storedTheme()) paintThemer(themer);
-      });
-    }
-  }
+  /* The Theme button is run by the shared assets/ui.js; binding it here too made one click toggle twice. */
 
   /* ---- formatting ---- */
 
@@ -132,12 +102,17 @@
     document.getElementById("commissionPct").value = set.commissionPct;
     document.getElementById("gstTcsPct").value = set.gstTcsPct;
     document.getElementById("tds194oPct").value = set.tds194oPct;
+    document.getElementById("platformWhtPct").value = set.platformWhtPct || 0;
+    // A file saved before the fee-tax line existed has none: the box stays
+    // empty, is saved as "not set", and the notice above the form says so.
+    document.getElementById("feeTaxPct").value = set.feeTaxPct === undefined || set.feeTaxPct === null ? "" : set.feeTaxPct;
     document.getElementById("pgFeePct").value = set.pgFeePct;
     document.getElementById("toleranceRupees").value = set.toleranceRupees;
     seg("segPackaging", set.packagingBorneByRestaurant ? "yes" : "no");
     seg("segAudit", set.auditPgFee ? "yes" : "no");
 
     renderPresets(s);
+    renderStale(s);
     renderFiles(s);
     renderSummary(s);
     renderExports(s);
@@ -163,10 +138,38 @@
         if (!chosen) return;
         document.getElementById("gstTcsPct").value = chosen.gstTcsPct;
         document.getElementById("tds194oPct").value = chosen.tds194oPct;
+        document.getElementById("platformWhtPct").value = chosen.platformWhtPct;
+        document.getElementById("feeTaxPct").value = chosen.feeTaxPct;
         seg("segPackaging", chosen.packagingBorneByRestaurant ? "yes" : "no");
       });
     }
     sel.value = s.settings.rateSetName || "";
+  }
+
+  // Saved figures that were out of date when saved. Nothing changes until the
+  // owner presses the button, which fills the figure in and saves the terms.
+  function renderStale(s) {
+    var box = document.getElementById("stale");
+    clear(box);
+    (s.stale || []).forEach(function (n) {
+      var div = el("div", "", "note");
+      div.setAttribute("role", "status");
+      div.appendChild(el("p", (n.since ? "Out of date since " + n.since + ". " : "Not set. ") + n.message));
+      var b = el("button", n.preset ? "Use the set: " + n.preset : "Use " + n.now + "% and save", "btn");
+      b.type = "button";
+      b.addEventListener("click", function () {
+        if (n.preset) {
+          var sel = document.getElementById("preset");
+          sel.value = n.preset;
+          sel.dispatchEvent(new Event("change"));
+        } else {
+          document.getElementById(n.field).value = n.now;
+        }
+        document.getElementById("terms").requestSubmit();
+      });
+      div.appendChild(b);
+      box.appendChild(div);
+    });
   }
 
   function renderFiles(s) {
@@ -320,19 +323,21 @@
   function renderAssumptions(s) {
     var c = s.constants;
     var items = [
-      "GST TCS under section 52 of the CGST Act, 2017: the statute caps it at " + c.gstTcsCeiling +
-        " of the net value of taxable supplies. " + c.gstTcsCeiling + " was the notified combined rate until 9 July 2024; " +
-        c.gstTcsNotified + " combined has been notified since 10 July 2024.",
-      "Restaurant service supplied through a platform was notified under section 9(5) with effect from 1 January 2022, and the platform pays that GST itself. CBIC has stated that TCS under section 52 is then not collected on it, which is why the restaurant rate set expects no TCS. TCS still applies to anything you sell through the platform that section 9(5) does not cover.",
-      "TDS under section 194-O of the Income-tax Act, 1961: " + c.tds194o +
-        " of the gross amount of sales with effect from 1 October 2024, down from " + c.tds194oOld +
-        ". The lower rate assumes the platform holds your PAN.",
-      "For the Philippines this tool asserts no withholding rate, because the regime differs and the figure is not one to guess. Commission, gateway fee, packaging and discounts are still reconciled in full; enter a rate yourself if one applies to you.",
+      "GST TCS under section 52 of the CGST Act, 2017: " + c.gstTcsCeiling + " combined from 1 October 2018 to 9 July 2024, and " +
+        c.gstTcsNotified + " combined (0.25% CGST + 0.25% SGST, or 0.5% IGST) since 10 July 2024. Pick the rate set for the period you are reconciling.",
+      "Restaurant service supplied through a platform was notified under section 9(5) with effect from 1 January 2022, and the platform pays that GST itself. CBIC has stated that TCS under section 52 is then not collected on it, which is why the restaurant rate sets expect no TCS. TCS still applies to anything you sell through the platform that section 9(5) does not cover.",
+      "TDS by the platform: " + c.tds194o + " of the gross amount of sales from 1 October 2024, " + c.tds194oOld +
+        " before that. Up to 31 March 2026 this is section 194-O of the Income-tax Act, 1961 (certificate Form 16A); from 1 April 2026 it is section 393(1), Table Sl. No. 8(v) of the Income-tax Act, 2025, payment code 1035 (certificate Form 131), at the same rate. Without a valid PAN it is 5% (section 397(2); section 206AA before April 2026). An individual or HUF seller whose sales through that platform in the year stay within Rs 5,00,000 and who has given PAN or Aadhaar has nothing deducted: set TDS to 0.",
+      "GST on the platform's own fees: Indian platforms add " + c.feeTaxIndia + " GST to their commission and gateway fee and deduct it from the payout. A restaurant paying under section 9(5) cannot take credit for it. If your statement's commission already includes the GST, set this to 0.",
+      "Philippines: under BIR RR 16-2023 (from 11 January 2024, amended by RR 5-2025) the platform withholds " + c.platformWht +
+        " of what it remits, on the order value less the platform's own commission. Nothing is withheld while your yearly remittances from all platforms stay within PHP 500,000 and you have lodged the BIR-received sworn declaration; the tool cannot see your other platforms, so choose the set that fits. Claim what was withheld with BIR Form 2307. If your menu prices include VAT, the regulation also leaves the VAT out of the base, which this tool does not, so its expectation can be a little high.",
       "Every rate above is a default you can overwrite in the form, and each is a single named constant in the code. Confirm the figures in force for your period with the authority or your accountant.",
-      "The commissionable base is gross value less the restaurant-funded discount. Packaging, taxes and the delivery fee are outside it. Both withholding rates are applied to that same base, which is a simplification: the two statutes do not define their bases identically.",
+      "The commissionable base is gross value less the restaurant-funded discount. Packaging, taxes and the delivery fee are outside it. The two Indian withholding rates are applied to that same base, which is a simplification: the two statutes do not define their bases identically. The Philippine withholding is applied to that base less commission.",
       "Current terms: commission " + pct(Math.round(s.settings.commissionPct * 100)) +
         ", GST TCS " + pct(Math.round(s.settings.gstTcsPct * 100)) +
         ", TDS " + pct(Math.round(s.settings.tds194oPct * 100)) +
+        ", PH platform withholding " + pct(Math.round((s.settings.platformWhtPct || 0) * 100)) +
+        ", GST/VAT on platform fees " + pct(Math.round((s.settings.feeTaxPct || 0) * 100)) +
         ", gateway fee " + pct(Math.round(s.settings.pgFeePct * 100)) +
         ", tolerance " + money(s.settings.toleranceRupees * 100) + " an order."
     ];
@@ -380,6 +385,8 @@
       rateSetName: document.getElementById("preset").value || "Custom rates",
       gstTcsPct: num("gstTcsPct"),
       tds194oPct: num("tds194oPct"),
+      platformWhtPct: num("platformWhtPct"),
+      feeTaxPct: document.getElementById("feeTaxPct").value.trim() === "" ? null : num("feeTaxPct"),
       pgFeePct: num("pgFeePct"),
       packagingBorneByRestaurant: segValue("segPackaging") === "yes",
       toleranceRupees: num("toleranceRupees"),

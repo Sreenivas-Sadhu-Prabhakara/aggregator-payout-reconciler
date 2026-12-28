@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func newTestStore(t *testing.T) *store {
 func TestLoadStoreDefaults(t *testing.T) {
 	st := newTestStore(t)
 	want := defaultSettings()
-	if st.data.Settings != want {
+	if !reflect.DeepEqual(st.data.Settings, want) {
 		t.Fatalf("settings = %+v, want %+v", st.data.Settings, want)
 	}
 	// The default rate set must be the one that fits a restaurant: no TCS,
@@ -292,8 +293,8 @@ func TestImportAndReconcileOverHTTP(t *testing.T) {
 	if v.Constants.TDS194O != "0.10%" {
 		t.Fatalf("the page is told TDS is %q, want 0.10%%", v.Constants.TDS194O)
 	}
-	if len(v.Presets) != 4 || len(v.Exports) != 9 {
-		t.Fatalf("presets = %d, exports = %d, want 4 and 9", len(v.Presets), len(v.Exports))
+	if len(v.Presets) != 8 || len(v.Exports) != 9 {
+		t.Fatalf("presets = %d, exports = %d, want 8 and 9", len(v.Presets), len(v.Exports))
 	}
 
 	// The export endpoint returns CSV for the dispute list.
@@ -375,14 +376,16 @@ func TestWorkedExampleShowsTheInsight(t *testing.T) {
 		t.Fatalf("the example should show one of every category, got %+v", tot)
 	}
 	// The headline must not double-count, and in this example the whole
-	// shortfall IS the commission overcharge.
+	// shortfall IS the commission overcharge plus the 18% GST charged on it:
+	// Rs 21.25 excess, and GST of 19.26 on 107.00 charged against 15.44 on
+	// 85.75 agreed, so Rs 25.07 in all.
 	if tot.MoneyOwedBack != tot.TotalShortPaid+tot.InBooksNotSettledValue {
 		t.Fatalf("money owed back %s does not equal short %s plus unsettled %s",
 			payout.Money(tot.MoneyOwedBack), payout.Money(tot.TotalShortPaid),
 			payout.Money(tot.InBooksNotSettledValue))
 	}
-	if tot.TotalShortPaid != tot.TotalCommissionOvercharge {
-		t.Fatalf("the example's shortfall %s should be exactly the overcharge %s",
+	if tot.TotalCommissionOvercharge != 2125 || tot.TotalShortPaid != 2507 {
+		t.Fatalf("the example's shortfall %s should be the overcharge %s (21.25) plus its GST, 25.07",
 			payout.Money(tot.TotalShortPaid), payout.Money(tot.TotalCommissionOvercharge))
 	}
 	// And the worst dish must be the one that looks profitable and is not.
@@ -446,5 +449,54 @@ func TestCostsEndpointAcceptsAndRemoves(t *testing.T) {
 	}
 	if _, ok := st.data.Costs[payout.DishKey("Biryani")]; ok {
 		t.Fatal("a zero cost should remove the dish")
+	}
+}
+
+// A data file saved by an earlier version, under the old India set at 1.00%
+// TCS and with no fee-tax field, must open with its figures unchanged, and
+// the page must name each out-of-date figure without changing it.
+func TestOldSettingsOpenUnchangedAndAreFlagged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.json")
+	old := `{"version":1,"settings":{"aggregator":"P","commissionPct":20,"rateSetName":"India (TCS 1.00% + TDS 0.10%)","gstTcsPct":1,"tds194oPct":0.1,"pgFeePct":0,"packagingBorneByRestaurant":true,"toleranceRupees":1,"auditPgFee":false},"orders":[{"id":"A1","grossValue":100000}],"settlements":[{"orderId":"A1","commissionCharged":20000,"taxWithheld":1100,"netSettled":78900}],"foodCosts":{}}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := loadStore(path)
+	if err != nil {
+		t.Fatalf("an old data file must still open: %v", err)
+	}
+	o := st.data.Settings.options()
+	if o.Rates.GSTTCS != 100 || o.Rates.FeeTax != 0 {
+		t.Fatalf("saved figures changed on load: TCS %d bp, fee tax %d bp", o.Rates.GSTTCS, o.Rates.FeeTax)
+	}
+	rep := st.report()
+	if rep.Totals.OKCount != 1 {
+		t.Fatalf("an order reconciled under the saved terms must still reconcile the same way, got %+v", rep.Totals)
+	}
+	fields := map[string]staleNotice{}
+	for _, n := range staleSettings(st.data.Settings) {
+		fields[n.Field] = n
+	}
+	if n, ok := fields["gstTcsPct"]; !ok || n.Now != 0.5 || n.Since != "10 July 2024" {
+		t.Fatalf("1.00%% TCS must be flagged as out of date since 10 July 2024 with 0.50%% offered, got %+v", fields)
+	}
+	if n, ok := fields["feeTaxPct"]; !ok || n.Now != 18 {
+		t.Fatalf("a file without the fee-tax line must be told so, got %+v", fields)
+	}
+
+	// The old period's own set is not flagged for its 1.00%.
+	pre := payout.RatesIndiaUntilJul2024()
+	s := settings{RateSetName: pre.Name, GSTTCSPct: 1, TDS194OPct: 1, FeeTaxPct: pctPtr(pre.FeeTax)}
+	if got := staleSettings(s); len(got) != 0 {
+		t.Fatalf("the pre-10-July-2024 set must not be flagged, got %+v", got)
+	}
+	// Nor are fresh defaults.
+	if got := staleSettings(defaultSettings()); len(got) != 0 {
+		t.Fatalf("defaults must not be flagged, got %+v", got)
+	}
+	// The old Philippine set is flagged and offered the RR 16-2023 set.
+	ph := staleSettings(settings{RateSetName: payout.OldPresetPhilippines})
+	if len(ph) != 1 || ph[0].Preset != payout.RatesPhilippines().Name || ph[0].Since != "11 January 2024" {
+		t.Fatalf("the old Philippine set must be flagged once with the new set offered, got %+v", ph)
 	}
 }

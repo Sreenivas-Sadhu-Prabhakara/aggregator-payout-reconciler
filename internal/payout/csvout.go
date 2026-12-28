@@ -108,7 +108,7 @@ var rowHeader = []string{
 	"Order ID", "Date", "Gross value", "Restaurant discount", "Aggregator discount",
 	"Commissionable base", "Agreed commission %", "Expected commission", "Commission charged",
 	"Effective commission %", "Expected PG fee", "PG fee charged", "Packaging borne",
-	"Expected tax withheld", "Tax withheld", "Expected payout", "Net settled",
+	"Expected GST/VAT on platform fees", "Expected tax withheld", "Tax withheld", "Expected payout", "Net settled",
 	"Variance", "Category", "Reason",
 }
 
@@ -123,7 +123,7 @@ func rowRecord(r Row) []string {
 		Decimal(r.Expected.Base), r.Expected.CommissionPct.String(),
 		Decimal(r.Overcharge.Agreed), Decimal(r.Settlement.CommissionCharged), eff,
 		Decimal(r.Expected.PGFee), Decimal(r.Settlement.PGFee), Decimal(r.Expected.Packaging),
-		Decimal(r.Expected.TaxWithheld), Decimal(r.Settlement.TaxWithheld),
+		Decimal(r.Expected.FeeTax), Decimal(r.Expected.TaxWithheld), Decimal(r.Settlement.TaxWithheld),
 		Decimal(r.Expected.Payout), Decimal(r.Settlement.NetSettled),
 		Decimal(r.Variance), string(r.Class), r.Reason,
 	}
@@ -202,7 +202,7 @@ func writeExtra(cw *csv.Writer, es []Extra) error {
 func writeDishes(cw *csv.Writer, ds []DishRoll) error {
 	if err := cw.Write([]string{
 		"Dish", "Units sold", "Menu price", "Food cost", "Food cost known",
-		"Commission", "Packaging", "Tax withheld", "Net realisation",
+		"Commission", "GST/VAT on commission", "Packaging", "Tax withheld", "Net realisation",
 		"Gross margin", "Gross margin %", "Net margin", "Net margin %",
 		"Total net margin", "Verdict",
 	}); err != nil {
@@ -225,7 +225,7 @@ func writeDishes(cw *csv.Writer, ds []DishRoll) error {
 		}
 		if err := cw.Write([]string{
 			d.Name, strconv.Itoa(d.Units), Decimal(d.MenuPrice), Decimal(d.FoodCost), known,
-			Decimal(d.Commission), Decimal(d.Packaging), Decimal(d.TaxWithheld), Decimal(d.NetRealisation),
+			Decimal(d.Commission), Decimal(d.FeeTax), Decimal(d.Packaging), Decimal(d.TaxWithheld), Decimal(d.NetRealisation),
 			Decimal(d.GrossMargin), d.GrossMarginPct.String(), Decimal(d.NetMargin), d.NetMarginPct.String(),
 			Decimal(d.TotalNetMargin), verdict,
 		}); err != nil {

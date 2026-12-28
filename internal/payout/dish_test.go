@@ -159,12 +159,12 @@ func TestDishMargin(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := DishMargin(tc.item, tc.foodCost, tc.commission, tc.packaging, tc.taxRate)
+			got := DishMargin(tc.item, tc.foodCost, tc.commission, tc.packaging, RateSet{TDS194O: tc.taxRate})
 			if got != tc.want {
 				t.Fatalf("DishMargin mismatch\n got: %+v\nwant: %+v", got, tc.want)
 			}
 			// Net realisation must always equal the documented formula.
-			want := got.MenuPrice - got.Commission - got.Packaging - got.TaxWithheld
+			want := got.MenuPrice - got.Commission - got.FeeTax - got.Packaging - got.TaxWithheld
 			if got.NetRealisation != want {
 				t.Fatalf("NetRealisation %d does not match the formula %d", got.NetRealisation, want)
 			}
@@ -185,7 +185,7 @@ func TestDishMarginGrossMisleads(t *testing.T) {
 		rs(280), // 70% food cost ratio
 		Percent(24),
 		rs(25),
-		GSTTCSSection52Ceiling+TDSSection194O,
+		RateSet{GSTTCS: GSTTCSSection52Ceiling, TDS194O: TDSSection194O},
 	)
 	if d.GrossMargin <= 0 {
 		t.Fatalf("the dish should look profitable on the menu card, gross margin was %d", d.GrossMargin)
@@ -209,7 +209,7 @@ func TestDishMarginGrossMisleads(t *testing.T) {
 func TestWorstDishes(t *testing.T) {
 	opts := Options{
 		AgreedCommissionPct: Percent(25),
-		Rates:               RatesIndiaRestaurant(), // TCS nil, TDS 0.10%
+		Rates:               restaurantNoFeeTax(), // TCS nil, TDS 0.10%, no fee tax
 	}
 	orders := []Order{
 		{
