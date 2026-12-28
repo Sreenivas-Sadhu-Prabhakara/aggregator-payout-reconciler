@@ -166,7 +166,7 @@ func staleSettings(s settings) []staleNotice {
 		out = append(out, staleNotice{
 			Field: "platformWhtPct", Saved: "nil", Now: float64(p.PlatformWHT) / 100,
 			Since: "11 January 2024", Preset: p.Name,
-			Message: "Your terms were saved under the old Philippine set, which assumed nothing is withheld. Since 11 January 2024 (BIR RR 16-2023) a platform withholds 0.5% of what it remits once your yearly total from all platforms passes PHP 500,000, or from the first peso if you have not lodged the sworn declaration. If you are within PHP 500,000 and have lodged it, choose the nil Philippine set instead.",
+			Message: "Your terms were saved under the old Philippine set, which assumed nothing is withheld. Since 11 January 2024 (BIR RR 16-2023) a platform withholds 0.5% of what it remits once your yearly total from all platforms passes PHP 500,000, or from the first peso if you have not lodged the sworn declaration. If you are within PHP 500,000 and have lodged it, or the orders you are reconciling are from before 11 January 2024, choose the nil Philippine set instead.",
 		})
 	}
 	if s.FeeTaxPct == nil && !strings.HasPrefix(s.RateSetName, "Philippines") {

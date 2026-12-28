@@ -499,4 +499,8 @@ func TestOldSettingsOpenUnchangedAndAreFlagged(t *testing.T) {
 	if len(ph) != 1 || ph[0].Preset != payout.RatesPhilippines().Name || ph[0].Since != "11 January 2024" {
 		t.Fatalf("the old Philippine set must be flagged once with the new set offered, got %+v", ph)
 	}
+	// Orders from before RR 16-2023 stay nil: the notice must say so, not only push 0.5%.
+	if !strings.Contains(ph[0].Message, "before 11 January 2024, choose the nil Philippine set") {
+		t.Fatalf("the Philippine notice must send pre-2024 periods to the nil set, got %q", ph[0].Message)
+	}
 }
